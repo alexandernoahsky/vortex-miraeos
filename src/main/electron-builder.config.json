@@ -61,7 +61,9 @@
     "!node_modules/@nexusmods/fomod-installer-native/*.{h,lib,dll}",
     "!node_modules/@nexusmods/fomod-installer-native/build/*.{vcxproj,filters}",
     "!node_modules/@nexusmods/fomod-installer-native/build/Release/*.{exp,iobj,ipdb,lib,pdb}",
-    "!node_modules/@nexusmods/fomod-installer-native/build/Release/obj/**"
+    "!node_modules/@nexusmods/fomod-installer-native/build/Release/obj/**",
+    "!node_modules/{mixpanel-browser,nanoid}/.*/**",
+    "!node_modules/mixpanel-browser/src/**"
   ],
   "asar": true,
   "asarUnpack": [

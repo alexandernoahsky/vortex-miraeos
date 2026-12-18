@@ -6,6 +6,7 @@
  * - linux.ts
  * - macos.ts (stubbed darwin variant)
  */
+import { existsSync } from "node:fs";
 import path from "path";
 
 import { fs, log, util } from "@nexusmods/vortex-api";
@@ -19,21 +20,33 @@ import { macosSMAPIPlatform } from "./macos";
 import type { ISMAPIPlatformVariant } from "./types";
 import { windowsSMAPIPlatform } from "./windows";
 
+function isWindowsEdition(gamePath: string): boolean {
+  return (
+    existsSync(path.join(gamePath, "Stardew Valley.exe")) &&
+    !existsSync(path.join(gamePath, "StardewValley"))
+  );
+}
+
 /**
  * Resolve which SMAPI platform variant to use for installer behaviour.
  *
  * @param nodePlatform Optional override; defaults to `process.platform`.
  * This is mainly exposed to keep tests deterministic without mocking
  * `process.platform`.
+ * @param gamePath Where the game is installed. On Linux that can be the Windows
+ * edition, running through Proton, which needs the Windows SMAPI.
  */
 export function resolveSMAPIPlatform(
   nodePlatform: NodeJS.Platform = process.platform,
+  gamePath?: string,
 ): ISMAPIPlatformVariant {
   switch (nodePlatform) {
     case "win32":
       return windowsSMAPIPlatform;
     case "linux":
-      return linuxSMAPIPlatform;
+      return gamePath !== undefined && isWindowsEdition(gamePath)
+        ? windowsSMAPIPlatform
+        : linuxSMAPIPlatform;
     case "darwin":
       return macosSMAPIPlatform;
     default:
@@ -55,14 +68,21 @@ export const SMAPI_EXE = resolveSMAPIPlatform().executableName;
  */
 export function isSMAPIModType(
   instructions: types.IInstruction[],
-  platform: ISMAPIPlatformVariant = resolveSMAPIPlatform(),
+  platform?: ISMAPIPlatformVariant,
 ): PromiseLike<boolean> {
-  const expectedExecutable = platform.executableName.toLowerCase();
+  // on Linux either edition of the game can be installed, and SMAPI goes with it
+  const platforms =
+    platform !== undefined
+      ? [platform]
+      : process.platform === "linux"
+        ? [linuxSMAPIPlatform, windowsSMAPIPlatform]
+        : [resolveSMAPIPlatform()];
+  const expectedExecutables = platforms.map((iter) => iter.executableName.toLowerCase());
   const smapiData = instructions.find(
     (inst) =>
       inst.type === "copy" &&
       typeof inst.source === "string" &&
-      archiveFileName(inst.source).toLowerCase() === expectedExecutable,
+      expectedExecutables.includes(archiveFileName(inst.source).toLowerCase()),
   );
 
   return Promise.resolve(smapiData !== undefined);
@@ -86,7 +106,7 @@ export async function installSMAPI(
   getGameInstallPath: () => string,
   files: string[],
   destinationPath: string,
-  platform: ISMAPIPlatformVariant = resolveSMAPIPlatform(),
+  platform: ISMAPIPlatformVariant = resolveSMAPIPlatform(process.platform, getGameInstallPath()),
 ): Promise<types.IInstallResult> {
   if (!platform.implemented) {
     throw new util.DataInvalid(

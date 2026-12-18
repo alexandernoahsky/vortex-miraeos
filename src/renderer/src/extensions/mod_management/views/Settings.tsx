@@ -190,31 +190,34 @@ class Settings extends ComponentEx<IProps, IComponentState> {
     const { currentActivator, progress, progressFile, supportedActivators } = this.state;
 
     const panels: React.ReactNode[] = [
-      <Panel key="defaults">
-        <Panel.Body>
-          <ControlLabel>{t("Defaults")}</ControlLabel>
+      // elsewhere this is always on
+      process.platform === "win32" && (
+        <Panel key="defaults">
+          <Panel.Body>
+            <ControlLabel>{t("Defaults")}</ControlLabel>
 
-          <Toggle checked={installPathMode === "suggested"} onToggle={this.toggleInstallPathMode}>
-            {t("Automatically use suggested path for staging folder")}
+            <Toggle checked={installPathMode === "suggested"} onToggle={this.toggleInstallPathMode}>
+              {t("Automatically use suggested path for staging folder")}
 
-            <More id="staging_path_mode" name="Staging Path Mode">
-              {t(
-                "Usually, when you first manage a game, the staging folder is initially set to be in " +
-                  '"c:\\Users\\<username>\\AppData\\Roaming\\Vortex\\<game>" because that\'s ' +
-                  "guaranteed to exist and have the necessary file permissions set up.\n\n" +
-                  "If you enable this option, it will instead put the staging folder on the same drive " +
-                  "as the primary mod folder of each game, in <drive>:\\{{suggestionPattern}}\\<game id>.\n" +
-                  "This should usually work fine for most users and ensures deployment is possible.",
-                {
-                  replace: {
-                    suggestionPattern: suggestInstallPathDirectory,
+              <More id="staging_path_mode" name="Staging Path Mode">
+                {t(
+                  "Usually, when you first manage a game, the staging folder is initially set to be in " +
+                    '"c:\\Users\\<username>\\AppData\\Roaming\\Vortex\\<game>" because that\'s ' +
+                    "guaranteed to exist and have the necessary file permissions set up.\n\n" +
+                    "If you enable this option, it will instead put the staging folder on the same drive " +
+                    "as the primary mod folder of each game, in <drive>:\\{{suggestionPattern}}\\<game id>.\n" +
+                    "This should usually work fine for most users and ensures deployment is possible.",
+                  {
+                    replace: {
+                      suggestionPattern: suggestInstallPathDirectory,
+                    },
                   },
-                },
-              )}
-            </More>
-          </Toggle>
-        </Panel.Body>
-      </Panel>,
+                )}
+              </More>
+            </Toggle>
+          </Panel.Body>
+        </Panel>
+      ),
     ];
 
     if (game !== undefined && discovery?.path !== undefined) {

@@ -160,6 +160,7 @@ import { modAttributeActions } from "./util/mod_attribute_actions/modAttributeAc
 import ModHistory from "./util/ModHistory";
 import renderModName from "./util/modName";
 import { getModSources, registerModSource } from "./util/modSource";
+import { moveStagingToGameDrive } from "./util/moveStagingToGameDrive";
 import { registerLockfileContribution, registerResolveLockFile } from "./util/resolveLockFile";
 import { doSortMods } from "./util/sort";
 import { setResolvedCB } from "./util/testModReference";
@@ -1146,7 +1147,10 @@ function genValidActivatorCheck(api: IExtensionApi) {
           short: "Mods can't be deployed.",
         },
         severity: "error",
-        automaticFix: (): Promise<void> => {
+        automaticFix: async (): Promise<void> => {
+          if ((await moveStagingToGameDrive(api, gameId, { evenIfChosen: true })) !== undefined) {
+            return;
+          }
           api.store.dispatch(
             setDeploymentProblem(
               reasons
@@ -1173,7 +1177,6 @@ function genValidActivatorCheck(api: IExtensionApi) {
                 .sort((lhs, rhs) => lhs.order - rhs.order),
             ),
           );
-          return Promise.resolve();
         },
       });
     });

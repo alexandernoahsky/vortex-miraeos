@@ -1,4 +1,5 @@
 const Promise = require("bluebird");
+const { existsSync } = require("fs");
 const path = require("path");
 const winapi = require("winapi-bindings");
 const { log, fs, util } = require("@nexusmods/vortex-api");
@@ -37,7 +38,15 @@ function modPath() {
   return path.join(util.getVortexPath("appData"), "Surviving Mars", "mods");
 }
 
-function prepareForModding() {
+function prepareForModding(discovery) {
+  if (process.platform !== "win32" && existsSync(path.join(discovery.path, "MarsSteam"))) {
+    return Promise.reject(
+      new util.SetupError(
+        "Vortex doesn't know where the Linux edition looks for mods. In Steam, choose a Proton " +
+          "version under Properties > Compatibility to install the Windows edition.",
+      ),
+    );
+  }
   return fs.ensureDirAsync(modPath());
 }
 

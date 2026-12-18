@@ -1,4 +1,5 @@
 const Promise = require("bluebird");
+const { existsSync } = require("fs");
 const path = require("path");
 const { fs, log, util } = require("@nexusmods/vortex-api");
 
@@ -6,18 +7,28 @@ function findGame() {
   return util.GameStoreHelper.findByName("Factorio", "steam").then((game) => game.gamePath);
 }
 
-function modPath() {
-  return process.platform === "win32"
-    ? path.join(util.getVortexPath("appData"), "Factorio", "mods")
-    : path.join(util.getVortexPath("home"), ".factorio", "mods");
+const LINUX_EXECUTABLE = "bin/x64/factorio";
+
+// on Linux, Steam installs either edition; the Windows one runs through Proton
+function isLinuxEdition(gamePath) {
+  if (process.platform === "win32") {
+    return false;
+  }
+  return gamePath === undefined || existsSync(path.join(gamePath, LINUX_EXECUTABLE));
 }
 
-function gameExecutable() {
-  return process.platform === "win32" ? "bin/x64/Factorio.exe" : "bin/x64/factorio";
+function modPath(gamePath) {
+  return isLinuxEdition(gamePath)
+    ? path.join(util.getVortexPath("home"), ".factorio", "mods")
+    : path.join(util.getVortexPath("appData"), "Factorio", "mods");
 }
 
-function prepareForModding() {
-  return fs.ensureDirAsync(modPath());
+function gameExecutable(gamePath) {
+  return isLinuxEdition(gamePath) ? LINUX_EXECUTABLE : "bin/x64/Factorio.exe";
+}
+
+function prepareForModding(discovery) {
+  return fs.ensureDirAsync(modPath(discovery.path));
 }
 
 function main(context) {

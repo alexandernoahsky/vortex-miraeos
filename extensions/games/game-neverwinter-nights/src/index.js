@@ -1,3 +1,4 @@
+const { existsSync } = require("fs");
 const Promise = require("bluebird");
 const path = require("path");
 const winapi = require("winapi-bindings");
@@ -5,6 +6,7 @@ const { fs, util } = require("@nexusmods/vortex-api");
 
 const NWN_GAME_ID = "nwn";
 const NWNEE_GAME_ID = "nwnee";
+const LINUX_EXEC_EE = "bin/linux-x86/nwmain-linux";
 
 // Override folder name. We're going to assume that any files that are present
 //  within an 'override' directory inside the archive, are going to be deployed
@@ -60,9 +62,6 @@ const _MOD_DIRECTORIES = [
 ];
 
 function findGame() {
-  if (process.platform !== "win32") {
-    return Promise.reject(new Error("Currently only discovered on windows"));
-  }
   try {
     const instPath = winapi.RegGetValue(
       "HKEY_LOCAL_MACHINE",
@@ -102,13 +101,12 @@ function modPath(context) {
   return discovery.path;
 }
 
-let _modsFolder;
-function modPathEE() {
-  if (_modsFolder === undefined) {
-    _modsFolder = path.join(util.getVortexPath("documents"), "Neverwinter Nights");
+function modPathEE(gamePath) {
+  // on Linux, Steam installs either edition; the Windows one runs through Proton
+  if (process.platform !== "win32" && existsSync(path.join(gamePath, LINUX_EXEC_EE))) {
+    return path.join(util.getVortexPath("home"), ".local", "share", "Neverwinter Nights");
   }
-
-  return _modsFolder;
+  return path.join(util.getVortexPath("documents"), "Neverwinter Nights");
 }
 
 function prepareForModding(discovery, context) {
@@ -133,16 +131,16 @@ function prepareForModding(discovery, context) {
                   "We recommend you rename/remove the other mod paths to ensure the game uses " +
                   "the same one that Vortex uses or your mods might not show correctly inside your game.",
                 parameters: {
-                  modsPath: modPathEE(),
+                  modsPath: modPathEE(discovery.path),
                   modPaths: candidates
-                    .map((cand) => `"${path.join(path.dirname(modPathEE()), cand)}"`)
+                    .map((cand) => `"${path.join(path.dirname(modPathEE(discovery.path)), cand)}"`)
                     .join("\n"),
                 },
               },
               [
                 {
                   label: "Go to Documents Folder",
-                  action: () => util.opn(path.dirname(modPathEE())).catch(() => null),
+                  action: () => util.opn(path.dirname(modPathEE(discovery.path))).catch(() => null),
                 },
                 { label: "Close" },
               ],
@@ -158,14 +156,17 @@ function prepareForModding(discovery, context) {
   const testModsPath = () =>
     context === undefined
       ? Promise.resolve()
-      : fs.readdirAsync(path.dirname(modPathEE())).then((entries) => {
+      : fs.readdirAsync(path.dirname(modPathEE(discovery.path))).then((entries) => {
           const candidates = entries.filter((entry) => rgx.test(entry));
           return candidates.length > 1 ? raiseNotif(candidates) : Promise.resolve();
         });
 
   return Promise.map(Object.keys(MOD_EXT_DESTINATION), (ext) =>
     fs.ensureDirAsync(
-      path.join(context === undefined ? discovery.path : modPathEE(), MOD_EXT_DESTINATION[ext]),
+      path.join(
+        context === undefined ? discovery.path : modPathEE(discovery.path),
+        MOD_EXT_DESTINATION[ext],
+      ),
     ),
   ).then(() => testModsPath());
 }

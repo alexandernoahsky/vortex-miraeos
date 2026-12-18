@@ -1,0 +1,83 @@
+# Builds the Vortex checkout this file sits in. See docs/packaging/archlinux.md.
+
+_repo="$(realpath "${startdir}/..")"
+# src/main/package.json only holds the 1.0.0 placeholder, so take the current
+# release from the newest numbered CHANGELOG.md entry, which every release adds
+# to master. build() stamps the app with it too, so the package and the running
+# app report the same version. pacman versions can't contain "-", so
+# 2.9.0-beta.4 becomes 2.9.0beta.4, which still sorts before 2.9.0.
+_version="$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' "${_repo}/CHANGELOG.md" | head -n 1)"
+
+pkgname=vortex-miraeos
+pkgver="${_version//-/}"
+pkgrel=1
+pkgdesc="Native MiraeOS release of Vortex, the mod manager from Nexus Mods"
+arch=('x86_64')
+url="https://github.com/alexandernoahsky/vortex-miraeos"
+license=('GPL-3.0-only')
+# dotnet-runtime-9.0 runs mods' FOMOD installers; a newer .NET alone does not satisfy them.
+depends=('alsa-lib' 'dotnet-runtime-9.0' 'gtk3' 'libcups' 'libnotify' 'libsecret' 'libxcomposite'
+         'libxdamage' 'libxrandr' 'libxss' 'mesa' 'nss' 'xdg-utils')
+# tools/dotnetprobe targets net9.0, which any SDK from 9.0 up can build.
+makedepends=('git' 'patchelf' 'pnpm' 'python' 'python-setuptools' 'dotnet-sdk>=9.0')
+optdepends=('steam: games from Steam, and Windows games through Proton'
+            'lutris: games installed with Lutris'
+            'umu-launcher: start Windows games from Lutris or other stores without Steam'
+            'gnome-keyring: keep the Nexus Mods sign-in encrypted'
+            'libayatana-appindicator: tray icon')
+provides=("vortex=${pkgver}")
+conflicts=('vortex')
+options=('!strip' '!debug')
+
+build() {
+  cd "${_repo}"
+  export NODE_ENV=production
+  export VORTEX_ELECTRON_REBUILD=defer
+
+  pnpm install --frozen-lockfile
+  pnpm --filter @vortex/main exec electron-rebuild
+  # Builds the app and deploys it with its runtime dependencies to src/main/dist.
+  pnpm nx run @vortex/main:publish
+
+  # Call electron-builder directly: through pnpm, the dependency check run before
+  # scripts reinstalls src/main/dist with a different linker and breaks it.
+  cd src/main/dist
+  # The manifest and source maps name files by their path on the machine that builds.
+  sed -i "s|${_repo}/|/usr/src/vortex/|g" build/package.json build/*.map
+  ./node_modules/.bin/electron-builder --config ./electron-builder.config.json \
+    --linux dir --x64 --publish never -c.extraMetadata.version="${_version}"
+
+  # Built to load its companion library from the checkout; a copy lies right beside it.
+  patchelf --set-rpath '$ORIGIN' "${_repo}/dist/linux-unpacked/resources/app.asar.unpacked/node_modules/@nexusmods/fomod-installer-native/build/Release/modinstaller.node"
+}
+
+# A library that loads another one from the checkout works here and nowhere else, and the
+# builder's own folders are nobody else's business.
+check() {
+  local file bad=0
+  while IFS= read -r file; do
+    error "names the build folder: ${file#"${_repo}/"}"
+    bad=1
+  done < <(grep -rlF -e "${_repo}" -e "${HOME}/" "${_repo}/dist/linux-unpacked")
+  while IFS= read -r -d '' file; do
+    if readelf -d "${file}" 2>/dev/null | grep -E 'R(UN)?PATH' | grep -qF "${_repo}"; then
+      error "library path points into the checkout: ${file#"${_repo}/"}"
+      bad=1
+    fi
+  done < <(find "${_repo}/dist/linux-unpacked" \( -name '*.node' -o -name '*.so*' \) -type f -print0)
+  return "${bad}"
+}
+
+package() {
+  install -d "${pkgdir}/opt/vortex"
+  cp -a "${_repo}/dist/linux-unpacked/." "${pkgdir}/opt/vortex/"
+  # No setuid root: Electron sandboxes through user namespaces, which Arch kernels allow.
+  chmod 755 "${pkgdir}/opt/vortex/chrome-sandbox"
+
+  install -Dm755 "${startdir}/vortex.sh" "${pkgdir}/usr/bin/vortex"
+  install -Dm644 "${startdir}/com.nexusmods.vortex.desktop" \
+    "${pkgdir}/usr/share/applications/com.nexusmods.vortex.desktop"
+  install -Dm644 "${_repo}/assets/images/vortex.png" \
+    "${pkgdir}/usr/share/icons/hicolor/256x256/apps/com.nexusmods.vortex.png"
+  install -Dm644 "${_repo}/LICENSE.md" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE.md"
+}

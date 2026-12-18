@@ -17,6 +17,7 @@ import { fileMD5 } from "../../util/checksum";
 import { recordErrorSpan } from "../../util/errorHandling";
 import * as fs from "../../util/fs";
 import getVortexPath from "../../util/getVortexPath";
+import { isGamePrefixMissing } from "../../util/linux/gamePaths";
 import { getSafe } from "../../util/storeHelper";
 import { batchDispatch } from "../../util/util";
 import { webpackRequireHack } from "../../util/webpack-hacks";
@@ -708,7 +709,7 @@ class LootInterface {
     }
     try {
       await loot.loadPlugins(
-        deployed.filter((id) => !invalid.has(id)).map((name) => toPluginId(name)),
+        deployed.filter((id) => !invalid.has(id)).map((id) => pluginList[id].filePath),
         false,
       );
       pluginsLoaded = true;
@@ -872,6 +873,10 @@ class LootInterface {
     );
     if (!isDirectory) {
       log("info", "not starting LOOT for a game whose folder is gone", { gameMode, gamePath });
+      return { game: gameMode, loot: undefined };
+    }
+    if (isGamePrefixMissing(gameMode)) {
+      log("info", "not starting LOOT for a game Proton hasn't set up yet", { gameMode });
       return { game: gameMode, loot: undefined };
     }
     const localPath = pluginPath(gameMode);

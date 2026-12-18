@@ -136,7 +136,9 @@ function todos(api: IExtensionApi): IToDo[] {
           api.translate("You can change the mod staging location here"),
         );
       },
-      condition: minDiskSpace(MIN_DISK_SPACE, "instPath"),
+      // elsewhere the folder is chosen automatically
+      condition: (props) =>
+        process.platform === "win32" && minDiskSpace(MIN_DISK_SPACE, "instPath")(props),
     },
     {
       id: "manual-scan",

@@ -55,9 +55,6 @@ function ensureIniBackups(
 function genIniFormat(format: string) {
   switch (format) {
     case "winapi":
-      if (process.platform !== "win32") {
-        return undefined;
-      }
       return new WinapiFormat();
     default:
       throw new Error("unsupported ini format: " + format);
@@ -201,11 +198,12 @@ function bakeSettings(
     return fs
       .readdirAsync(tweaksPath)
       .then((files) => {
+        // compare in lower case but keep the name on disk, which may be case-sensitive
         files
-          .map((file) => file.toLowerCase())
-          .filter((file) => baseFileNames.indexOf(file) !== -1 || modTweaks.indexOf(file) !== -1)
-          .forEach((file) => {
-            setdefault(enabledTweaks, getBaseFile(file), []).push(path.join(tweaksPath, file));
+          .map((file) => ({ file, id: file.toLowerCase() }))
+          .filter(({ id }) => baseFileNames.indexOf(id) !== -1 || modTweaks.indexOf(id) !== -1)
+          .forEach(({ file, id }) => {
+            setdefault(enabledTweaks, getBaseFile(id), []).push(path.join(tweaksPath, file));
           });
         return PromiseBB.resolve();
       })

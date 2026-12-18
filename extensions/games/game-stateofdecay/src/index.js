@@ -3,11 +3,7 @@ const { log, util } = require("@nexusmods/vortex-api");
 
 function findGame() {
   return util.GameStoreHelper.findByName("State of Decay: Year-One", "steam")
-    .catch((err) =>
-      err instanceof util.GameNotFound
-        ? util.GameStoreHelper.findByName("State of Decay", "steam")
-        : Promise.reject(err),
-    )
+    .catch(() => util.GameStoreHelper.findByName("State of Decay", "steam"))
     .then((game) => game.gamePath);
 }
 

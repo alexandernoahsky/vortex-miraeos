@@ -69,6 +69,7 @@ import {
 } from "./util/deploymentMethods";
 import { dropMissingMods } from "./util/dropMissingMods";
 import modName from "./util/modName";
+import { moveStagingToGameDrive } from "./util/moveStagingToGameDrive";
 import queryGameId from "./util/queryGameId";
 import refreshMods from "./util/refreshMods";
 
@@ -256,10 +257,34 @@ export async function updateDeploymentMethod(api: IExtensionApi, profile: IProfi
   const valid = getCurrentActivator(state, gameId, true);
   if (valid !== undefined) {
     store.dispatch(setActivator(gameId, valid.id));
+    notifyDefaultMethod(api, valid);
+  }
+}
+
+/** Deploy mods that were enabled while they couldn't be, if deploying is automatic. */
+function deployPending(api: IExtensionApi, gameId: string) {
+  const state = api.getState();
+  if (
+    state.settings.automation?.deploy === true &&
+    state.persistent.deployment?.needToDeploy?.[gameId] === true
+  ) {
+    api.events.emit("deploy-mods", (err: Error | null) => {
+      if (err && !(err instanceof UserCanceled)) {
+        api.showErrorNotification("Failed to deploy mods", err, {
+          allowReport: !(err instanceof ProcessCanceled),
+        });
+      }
+    });
+  }
+}
+
+/** Only on Windows: elsewhere the choice needs no attention, and can be seen in the settings. */
+function notifyDefaultMethod(api: IExtensionApi, method: IDeploymentMethod) {
+  if (process.platform === "win32") {
     api.sendNotification({
       type: "info",
       title: "Using default deployment method",
-      message: valid.name,
+      message: method.name,
       displayMS: 5000,
     });
   }
@@ -315,6 +340,7 @@ export function onGameModeActivated(
   let instPath = installPath(state);
 
   let changeActivator = false;
+  let modsMoved = false;
 
   let existingManifest: IDeploymentManifest;
 
@@ -356,9 +382,19 @@ export function onGameModeActivated(
             }
           });
       })
-      .then(() => ensureStagingDirectory(api, instPath, gameId))
-      .then((updatedPath) => {
-        instPath = updatedPath;
+      .then(async () => {
+        if (activatorToUse === undefined) {
+          const movedTo = await moveStagingToGameDrive(api, gameId);
+          state = api.store.getState();
+          // an earlier activation may have moved them while this one was waiting
+          instPath = installPathForGame(state, gameId);
+          // the methods are those for the active game, which can change during a long move
+          if (movedTo !== undefined && activeGameId(state) === gameId) {
+            modsMoved = true;
+            supported = getSupportedActivators(state);
+          }
+        }
+        instPath = await ensureStagingDirectory(api, instPath, gameId);
       });
 
   const configuredActivatorId = currentActivator(state);
@@ -472,12 +508,7 @@ export function onGameModeActivated(
   } else if (configuredActivatorId === undefined) {
     // no activator configured but we have found a valid one. Store this.
     api.store.dispatch(setActivator(gameId, activatorToUse.id));
-    api.sendNotification({
-      type: "info",
-      title: "Using default deployment method",
-      message: activatorToUse.name,
-      displayMS: 5000,
-    });
+    notifyDefaultMethod(api, activatorToUse);
   }
 
   const knownMods: { [modId: string]: IMod } = getSafe(state, ["persistent", "mods", gameId], {});
@@ -496,6 +527,9 @@ export function onGameModeActivated(
     )
     .then(() => {
       api.events.emit("mods-refreshed");
+      if (modsMoved && activeGameId(api.getState()) === gameId) {
+        deployPending(api, gameId);
+      }
       return null;
     })
     .catch((err: Error) => {

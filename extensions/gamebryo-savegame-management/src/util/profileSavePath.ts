@@ -18,3 +18,8 @@ export function profileSavePath(profile: types.IProfile, forceGlobal: boolean = 
       : "Saves" + path.sep;
   }
 }
+
+/** The save path as the game's INI file holds it: a Windows path, also under Proton. */
+export function iniSavePath(savePath: string): string {
+  return savePath.split(path.sep).join("\\");
+}

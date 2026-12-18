@@ -3,17 +3,10 @@ import * as path from "path";
 import { fs, log, selectors, types, util } from "@nexusmods/vortex-api";
 import Promise from "bluebird";
 
+import { gameDataPath } from "./gameDataPath";
 import { getLoadOrder, setLoadOrder, startWatch, stopWatch } from "./sync";
 import { ILoadOrder } from "./types";
 import LoadOrder from "./views/LoadOrder";
-
-const poe2LocalLowPath = path.resolve(
-  util.getVortexPath("appData"),
-  "..",
-  "LocalLow",
-  "Obsidian Entertainment",
-  "Pillars of Eternity II",
-);
 
 const tools = [];
 
@@ -61,7 +54,7 @@ function modPath(discoveryPath: string): string {
 }
 
 function modConfig(): string {
-  return path.join(poe2LocalLowPath, "modconfig.json");
+  return path.join(gameDataPath(), "modconfig.json");
 }
 
 function prepareForModding(discovery: types.IDiscoveryResult): Promise<void> {

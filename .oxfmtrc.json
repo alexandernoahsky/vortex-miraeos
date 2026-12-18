@@ -5,6 +5,11 @@
   "sortTailwindcss": {
     "stylesheet": "./src/stylesheets/tailwind-v4.css"
   },
-  "ignorePatterns": ["etc/**", "src/renderer/src/index.html", ".github/actions/*/dist/**"],
+  "ignorePatterns": [
+    "docs/linux-game-support.md",
+    "etc/**",
+    "src/renderer/src/index.html",
+    ".github/actions/*/dist/**"
+  ],
   "embeddedLanguageFormatting": "auto"
 }

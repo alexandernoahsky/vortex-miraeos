@@ -1,12 +1,19 @@
 const Promise = require("bluebird");
+const { existsSync } = require("fs");
 const path = require("path");
 const winapi = require("winapi-bindings");
 const { fs, util } = require("@nexusmods/vortex-api");
 
-const executable = process.platform === "linux" ? "PrisonArchitect" : "Prison Architect64.exe";
+const LINUX_EXECUTABLE = "PrisonArchitect";
+const executable = process.platform === "linux" ? LINUX_EXECUTABLE : "Prison Architect64.exe";
 
-const MODS_LOCAL =
-  process.platform === "linux"
+// on Linux, Steam installs either edition; the Windows one runs through Proton
+const isLinuxEdition = (gamePath) =>
+  process.platform === "linux" && existsSync(path.join(gamePath, LINUX_EXECUTABLE));
+
+// looked up on use, because the folder depends on where the game was found
+const modsPath = (gamePath) =>
+  isLinuxEdition(gamePath)
     ? path.join(util.getVortexPath("home"), ".Prison Architect", "mods")
     : path.resolve(
         util.getVortexPath("appData"),
@@ -64,7 +71,7 @@ async function getGameVersion(discoveryPath) {
 }
 
 function setup(discovery) {
-  return fs.ensureDirWritableAsync(MODS_LOCAL, () => Promise.resolve());
+  return fs.ensureDirWritableAsync(modsPath(discovery.path), () => Promise.resolve());
 }
 
 function main(context) {
@@ -74,7 +81,7 @@ function main(context) {
     logo: "gameart.jpg",
     mergeMods: true,
     queryPath: findGame,
-    queryModPath: () => MODS_LOCAL,
+    queryModPath: modsPath,
     //requiresLauncher,
     executable: () => executable,
     getGameVersion,

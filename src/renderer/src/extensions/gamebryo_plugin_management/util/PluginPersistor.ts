@@ -9,6 +9,8 @@ import update from "immutability-helper";
 import { log } from "../../../logging";
 import type { IErrorOptions, IPersistor } from "../../../types/IExtensionContext";
 import { recordErrorSpan } from "../../../util/errorHandling";
+import { isGamePrefixMissing } from "../../../util/linux/gamePaths";
+import { resolveFileCase } from "../../../util/resolvePathCase";
 import { delayed } from "../../../util/util";
 import type { IPluginLoadOrderEntry } from "../types/IPluginLoadOrderEntry";
 import {
@@ -216,7 +218,8 @@ class PluginPersistor implements IPersistor {
         return Promise.resolve();
       }
       this.mDataPath = gameDataPath(gameMode);
-      this.mPluginPath = pluginPath(gameMode);
+      // without a path nothing is read or written, so Proton gets to create its prefix first
+      this.mPluginPath = isGamePrefixMissing(gameMode) ? undefined : pluginPath(gameMode);
       this.mPluginFormat = pluginFormat(gameMode);
       this.mNativePlugins = nativePlugins(gameMode);
       this.mGameId = gameMode;
@@ -572,7 +575,8 @@ class PluginPersistor implements IPersistor {
         //    to it at the beginning of this chain; if it's missing that's
         //    guaranteed to be due to an external application removing it (AV or something else).
         const missingPluginsFile =
-          code === "ENOENT" && (err as { path?: string }).path === pluginsFile;
+          code === "ENOENT" &&
+          (err as { path?: string }).path?.toLowerCase() === pluginsFile.toLowerCase();
         const allowReport = code !== "EPERM" && !missingPluginsFile;
         this.reportError("failed to write plugin list", unknownToError(err), { allowReport });
       })
@@ -586,10 +590,10 @@ class PluginPersistor implements IPersistor {
    * Resolves with the time plugins.txt was written.
    */
   private async writeFiles(destPath: string, sorted: string[]): Promise<Date> {
-    const loadOrderFile = path.join(destPath, "loadorder.txt");
-    const pluginsFile = path.join(destPath, "plugins.txt");
     // this mkdir should not be necessary
     await mkdir(destPath, { recursive: true });
+    const loadOrderFile = await resolveFileCase(destPath, "loadorder.txt");
+    const pluginsFile = await resolveFileCase(destPath, "plugins.txt");
     await withFileRetry(() =>
       replaceFile(
         loadOrderFile,
@@ -739,32 +743,32 @@ class PluginPersistor implements IPersistor {
 
     let offset = 0;
 
-    const pluginsFile = path.join(this.mPluginPath, "plugins.txt");
+    const pluginDir = this.mPluginPath;
 
     const newPlugins: IPluginMap = {};
 
-    let phaseOne: Promise<Buffer>;
     // for games with the old format we use the loadorder.txt file as reference for the
     // load order and only use the plugins.txt as "backup".
     // for newer games, since all plugins are listed, we don't really need the loadorder.txt
     // at all
-    if (this.mPluginFormat === "original") {
-      const loadOrderFile = path.join(this.mPluginPath, "loadorder.txt");
+    const phaseOne = async (): Promise<Buffer> => {
+      // under Proton the game rewrites this as Plugins.txt, the same file to Wine
+      const pluginsFile = await resolveFileCase(pluginDir, "plugins.txt");
+      if (this.mPluginFormat !== "original") {
+        return withFileRetry(() => readFile(pluginsFile));
+      }
+      const loadOrderFile = await resolveFileCase(pluginDir, "loadorder.txt");
       log("debug", "deserialize", {
         format: this.mPluginFormat,
         pluginsFile,
         loadOrderFile,
       });
-      phaseOne = withFileRetry(() => readFile(loadOrderFile)).then((data: Buffer) => {
-        const keys: string[] = this.filterFileData(data.toString("utf-8"), false, foreign);
-        offset = this.initFromKeyList(newPlugins, keys, false, offset);
-        return withFileRetry(() => readFile(pluginsFile));
-      });
-    } else {
-      // log('debug', 'deserialize', { format: this.mPluginFormat, pluginsFile });
-      phaseOne = withFileRetry(() => readFile(pluginsFile));
-    }
-    return phaseOne
+      const data = await withFileRetry(() => readFile(loadOrderFile));
+      const keys: string[] = this.filterFileData(data.toString("utf-8"), false, foreign);
+      offset = this.initFromKeyList(newPlugins, keys, false, offset);
+      return withFileRetry(() => readFile(pluginsFile));
+    };
+    return phaseOne()
       .then((data: Buffer) => {
         if (data.length === 0) {
           // not even a header? I don't trust this. Read once more, a moment later, in case we
@@ -847,7 +851,7 @@ class PluginPersistor implements IPersistor {
       // the old format has read loadorder.txt already
       try {
         const loadOrderFile = QualifiedPath.fromNative(
-          path.join(this.mPluginPath, "loadorder.txt"),
+          await resolveFileCase(this.mPluginPath, "loadorder.txt"),
         );
         const data = await withFileRetry(() => window.api.fs.readFile(loadOrderFile));
         const keys = this.filterFileData(Buffer.from(data).toString("utf-8"), false);
@@ -896,7 +900,7 @@ class PluginPersistor implements IPersistor {
         if (
           !this.mSerializing &&
           fileName !== null &&
-          ["loadorder.txt", "plugins.txt"].includes(fileName) &&
+          ["loadorder.txt", "plugins.txt"].includes(fileName.toLowerCase()) &&
           this.mPluginPath !== undefined
         ) {
           withFileRetry(() => stat(path.join(this.mPluginPath, fileName)))

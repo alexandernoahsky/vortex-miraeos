@@ -206,6 +206,7 @@ import { InstallPhaseTracker, type IDeploymentDetails } from "./util/InstallPhas
 import { isFuzzyVersion } from "./util/isFuzzyVersion";
 import metaLookupMatch from "./util/metaLookupMatch";
 import modName, { renderModReference } from "./util/modName";
+import { alignInstalledMod } from "./util/normalizeModCase";
 import queryGameId from "./util/queryGameId";
 import { reconcileOrphanedArchive } from "./util/reconcileOrphanedArchive";
 import { selectRequeueCandidates } from "./util/requeueCandidates";
@@ -5060,6 +5061,31 @@ class InstallManager {
       .then(() =>
         this.processSetModType(api, installContext, instructionGroups.setmodtype, gameId, modId),
       )
+      .then(async () => {
+        const modType =
+          instructionGroups.setmodtype.at(-1)?.value ??
+          api.getState().persistent.mods[gameId]?.[modId]?.type ??
+          "";
+        try {
+          const renamed = await alignInstalledMod(
+            destinationPath,
+            getGame(gameId),
+            discoveryByGame(api.getState(), gameId)?.path,
+            modType,
+            Object.values(api.getState().persistent.mods[gameId] ?? {})
+              .filter((mod) => mod.state === "installed" && mod.installationPath !== undefined)
+              .map((mod) => path.join(path.dirname(destinationPath), mod.installationPath)),
+          );
+          if (renamed > 0) {
+            log("info", "aligned the case of mod folders", { modId, renamed });
+          }
+        } catch (err) {
+          log("warn", "failed to align the case of mod folders", {
+            modId,
+            error: getErrorMessageOrDefault(err),
+          });
+        }
+      })
       .then(() => {
         this.processRule(api, instructionGroups.rule, gameId, modId);
         return Promise.resolve();

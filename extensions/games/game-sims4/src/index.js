@@ -17,15 +17,14 @@ const LOCALE_MODS_FOLDER = {
   nl_NL: "De Sims 4",
 };
 
+const STEAM_ID = "1222670";
+
 const MODS_SUB_PATH = "Vortex Mods";
 // attention: if this is changed, vortex will be unable to correctly filter
 // the resource.cfg of previous versions
 const PRIORITY = 1337;
 
 function findGame() {
-  if (process.platform !== "win32") {
-    return Promise.reject(new Error("Currently only discovered on windows"));
-  }
   try {
     const instPath = winapi.RegGetValue(
       "HKEY_LOCAL_MACHINE",
@@ -37,11 +36,14 @@ function findGame() {
     }
     return Promise.resolve(instPath.value);
   } catch (err) {
-    return Promise.reject(err);
+    return process.platform === "win32"
+      ? Promise.reject(err)
+      : util.GameStoreHelper.findByAppId(STEAM_ID).then((game) => game.gamePath);
   }
 }
 
 let cachedModPath;
+let cachedDocuments;
 
 function getLocale(eaPath) {
   let locale;
@@ -93,8 +95,11 @@ function findModPath() {
 }
 
 function baseModPath() {
-  if (cachedModPath === undefined) {
+  // which documents folder applies can change once the game was found
+  const documents = util.getVortexPath("documents");
+  if (cachedModPath === undefined || cachedDocuments !== documents) {
     cachedModPath = findModPath();
+    cachedDocuments = documents;
   }
 
   return cachedModPath;

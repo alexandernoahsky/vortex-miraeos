@@ -129,6 +129,7 @@ import github from "./github";
 import type { TFunction } from "./i18n";
 import { getCurrentLanguage } from "./i18n";
 import lazyRequire from "./lazyRequire";
+import { getGamePath } from "./linux/gamePaths";
 import local from "./local";
 import makeReactive from "./makeReactive";
 import onceCB from "./onceCB";
@@ -244,6 +245,7 @@ export {
   getNormalizeFunc,
   getReduxLog,
   getVisibleWindow,
+  getGamePath,
   getVortexPath,
   github,
   installIconSet,

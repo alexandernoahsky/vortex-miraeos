@@ -39,10 +39,6 @@ function main(context) {
   }
 
   function readRegistryKey(hive, key, name) {
-    if (!IsWin) {
-      return Promise.reject(new util.ProcessCanceled("registry is only available on Windows"));
-    }
-
     try {
       const instPath = winapi.RegGetValue(hive, key, name);
       if (!instPath) {
@@ -54,7 +50,12 @@ function main(context) {
     }
   }
 
-  function findUnityModManager() {
+  function findUnityModManager(gamePath) {
+    if (!IsWin) {
+      // the registry it writes to is Wine's, but it also copies itself into the game
+      const managed = path.join(gamePath, `${ExeName}_Data`, "Managed");
+      return fs.statAsync(path.join(managed, "UnityModManager", UMM_DLL));
+    }
     return readRegistryKey("HKEY_CURRENT_USER", "Software\\UnityModManager", "Path").then((value) =>
       fs.statAsync(path.join(value, UMM_DLL)),
     );
@@ -64,7 +65,7 @@ function main(context) {
     return fs
       .ensureDirWritableAsync(path.join(discovery.path, "Mods"), () => Promise.resolve())
       .then(() =>
-        findUnityModManager().catch((err) => {
+        findUnityModManager(discovery.path).catch((err) => {
           return new Promise((resolve, reject) => {
             context.api.store.dispatch(
               actions.showDialog(
@@ -72,6 +73,7 @@ function main(context) {
                 "Action required",
                 { message: "You must install Unity Mod Manager to use mods with " + Name + "." },
                 [
+                  ...(IsWin ? [] : [{ label: "Continue", action: () => resolve() }]),
                   { label: "Cancel", action: () => reject(new util.UserCanceled()) },
                   {
                     label: "Go to the Unity Mod Manager page",

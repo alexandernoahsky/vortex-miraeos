@@ -4,9 +4,11 @@ const path = require("path");
 const winapi = require("winapi-bindings");
 const { util } = require("@nexusmods/vortex-api");
 
+const STEAM_ID = "1407200";
+
 function findGame() {
   if (process.platform !== "win32") {
-    return Promise.reject(new Error("Currently only discovered on windows"));
+    return util.GameStoreHelper.findByAppId(STEAM_ID).then((game) => game.gamePath);
   }
   return new Promise((resolve, reject) => {
     try {

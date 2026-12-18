@@ -7,7 +7,7 @@ import { fs, util, VortexGameId } from "@nexusmods/vortex-api";
 import type { types } from "@nexusmods/vortex-api";
 
 import { GAME_ID, MODS_REL_PATH } from "../common";
-import { SMAPI_EXE } from "../installers/smapi";
+import { resolveSMAPIPlatform, SMAPI_EXE } from "../installers/smapi";
 import { deploySMAPI } from "../smapi/lifecycle";
 import { findSMAPIMod } from "../smapi/selectors";
 import { downloadAndInstallSMAPI } from "../smapi/workflow";
@@ -132,7 +132,10 @@ export default class StardewValleyGame implements types.IGame {
 
     await fs.ensureDirWritableAsync(path.join(discovery.path, MODS_REL_PATH));
 
-    const smapiPath = path.join(discovery.path, SMAPI_EXE);
+    const smapiPath = path.join(
+      discovery.path,
+      resolveSMAPIPlatform(process.platform, discovery.path).executableName,
+    );
     const smapiFound = await this.getPathExistsAsync(smapiPath);
     if (!smapiFound) {
       this.recommendSmapi();

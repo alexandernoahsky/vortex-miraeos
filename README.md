@@ -11,6 +11,22 @@
 <a href="https://www.facebook.com/nexussites/"><img src="https://img.shields.io/badge/Facebook-1877F2?style=for-the-badge&logo=facebook&logoColor=white" alt="Facebook"></a>
 </p>
 
+## Native MiraeOS release
+
+This is a native [MiraeOS](https://miraeos.org) release of Vortex. It runs on MiraeOS itself, without Wine, and mods both Linux games and Windows games that run through Proton.
+
+![Vortex on MiraeOS: the games it found](archlinux/screenshots/1.webp)
+
+- **Made for MiraeOS**: installs, updates and uninstalls like any other MiraeOS app, and opens the "Mod Manager Download" links of Nexus Mods.
+- **No setup**: finds games from Steam, Heroic and Lutris, and puts your mods on the drive the game is on by itself.
+- **The games of the Windows version**: [which ones, and where their mods go](docs/linux-game-support.md). This is tested with stand-in game folders, not by playing every game.
+
+Not supported: Xbox and Game Pass games, and games that Proton or their anti-cheat keep from running on Linux.
+
+It is based on Vortex 2.12.0 by [Nexus Mods](https://github.com/Nexus-Mods/Vortex), changed for MiraeOS in December 2026 by Noah Sky Alexander. It is not an official Nexus Mods release, so please report problems with it here and not to Nexus Mods. To build it yourself, see [the package's page](docs/packaging/archlinux.md).
+
+The rest of this page is from the original project.
+
 ## Introduction
 
 Vortex is the current mod manager from Nexus Mods. It is designed to make modding your game as simple as possible for new users, while still providing enough control for more experienced veterans of the modding scene.

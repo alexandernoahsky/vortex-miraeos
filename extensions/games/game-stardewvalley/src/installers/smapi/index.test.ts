@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { types } from "@nexusmods/vortex-api";
 
 // Arrange: load the mock before the module under test.
@@ -7,7 +11,7 @@ import "./fixtures/vortexApi.mock";
  * The install flows stay in separate files so it is easy to see which platform
  * failed.
  */
-import { describe, expect, test } from "vitest";
+import { describe, expect, it, onTestFinished, test } from "vitest";
 
 import {
   isSMAPIModType,
@@ -80,5 +84,26 @@ describe("installers/smapi isSMAPIModType", () => {
 
     // Act + assert: do not match the wrong platform.
     await expect(isSMAPIModType(instructions, linuxSMAPIPlatform)).resolves.toBe(false);
+  });
+});
+
+describe("SMAPI for the installed edition on Linux", () => {
+  const install = (program: string) => {
+    const gamePath = mkdtempSync(join(tmpdir(), "vortex-sdv-"));
+    onTestFinished(() => rmSync(gamePath, { recursive: true, force: true }));
+    writeFileSync(join(gamePath, program), "");
+    return gamePath;
+  };
+
+  it("is the Windows one for the Windows edition", () => {
+    const platform = resolveSMAPIPlatform("linux", install("Stardew Valley.exe"));
+    expect(platform.executableName).toBe("StardewModdingAPI.exe");
+  });
+
+  it("is the Linux one for the Linux edition or an unknown folder", () => {
+    expect(resolveSMAPIPlatform("linux", install("StardewValley")).executableName).toBe(
+      "StardewModdingAPI",
+    );
+    expect(resolveSMAPIPlatform("linux").executableName).toBe("StardewModdingAPI");
   });
 });

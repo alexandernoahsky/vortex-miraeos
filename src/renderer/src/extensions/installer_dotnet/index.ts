@@ -228,11 +228,12 @@ async function checkNetInstall(api: IExtensionApi, dotnetVersion: number): Promi
   if (process.platform === "linux") {
     return {
       description: {
-        short: `Microsoft .NET Desktop Runtime ${dotnetVersion} required`,
+        short: `Microsoft .NET Runtime ${dotnetVersion} required`,
         long:
-          `Vortex requires .NET Desktop Runtime ${dotnetVersion} to be installed to run FOMOD mod installers.` +
+          `Vortex requires the .NET Runtime ${dotnetVersion} to run FOMOD mod installers. ` +
+          "A newer version of .NET doesn't replace it." +
           "[br][/br][br][/br]" +
-          `If you already have .NET Desktop Runtime ${dotnetVersion} installed then there may be a problem with your installation and a reinstall might be needed.` +
+          `Install it with your package manager and restart Vortex. On Arch-based systems the package is called dotnet-runtime-${dotnetVersion}.0.` +
           "[br][/br][br][/br]" +
           '[spoiler label="Show detailed error"]{{stderr}}[/spoiler]',
         replace: { stderr: stderr.replace(/\n/g, "[br][/br]") },

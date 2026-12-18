@@ -32,6 +32,7 @@ Project and coding documentation. To set up and build Vortex, start with
 - [mod-management/EXTERNAL-CHANGES.md](mod-management/EXTERNAL-CHANGES.md) - The External Changes dialog: change types, actions, auto-resolution
 - [analytics.md](analytics.md) - Mixpanel super properties, ID-to-name lookup tables, and how to add tracking to an extension
 - [game-folder-check.md](game-folder-check.md) - How Vortex measures whether a Steam game folder was dirty when the game was managed, and what it sends
+- [linux-game-support.md](linux-game-support.md) - Which games work on Linux and where their mods go, as tested
 - [updater.md](updater.md) - How updates are detected, downloaded and applied; install types, the state machine, channels and the analytics funnel
 - [updater-testing.md](updater-testing.md) - Exercising the update cycle offline with the mock feed
 - [updater-rehearsal.md](updater-rehearsal.md) - Signed end-to-end rehearsal against a real GitHub repo
@@ -40,6 +41,7 @@ Project and coding documentation. To set up and build Vortex, start with
 
 - [packaging/windows.md](packaging/windows.md) - Local unsigned installers, the pipeline, signed CI builds
 - [packaging/flatpak.md](packaging/flatpak.md) - Building and installing the Flatpak
+- [packaging/archlinux.md](packaging/archlinux.md) - Building, installing and updating the MiraeOS/Arch package
 - [flatpak/technical.md](flatpak/technical.md) - Flatpak manifest and runtime details
 - [flatpak/maintenance.md](flatpak/maintenance.md) - Updating the Flatpak package
 - [branching-and-release-strategy.md](branching-and-release-strategy.md) - Master, release branches, what lands where

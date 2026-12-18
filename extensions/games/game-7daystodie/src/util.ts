@@ -56,6 +56,13 @@ export const relaunchExt = (api: types.IExtensionApi) => {
     });
 };
 
+/** The game runs in Wine, where the Linux file system is drive Z, if its settings are in a prefix. */
+function gamePathSpelling(directory: string): string {
+  return process.platform !== "win32" && launcherSettingsFilePath().includes("/drive_c/")
+    ? `Z:${directory.replace(/\//g, "\\")}`
+    : directory;
+}
+
 export const selectUDF = async (context: types.IExtensionContext) => {
   const launcherSettings = launcherSettingsFilePath();
   const res = await context.api.showDialog(
@@ -103,7 +110,7 @@ export const selectUDF = async (context: types.IExtensionContext) => {
   }
   await fs.ensureDirWritableAsync(path.join(directory, "Mods"));
   const launcher = DEFAULT_LAUNCHER_SETTINGS;
-  launcher.DefaultRunConfig.AdditionalParameters = `-UserDataFolder="${directory}"`;
+  launcher.DefaultRunConfig.AdditionalParameters = `-UserDataFolder="${gamePathSpelling(directory)}"`;
   const launcherData = JSON.stringify(launcher, null, 2);
   await fs.writeFileAsync(launcherSettings, launcherData, { encoding: "utf8" });
   context.api.store.dispatch(setUDF(directory));

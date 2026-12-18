@@ -40,6 +40,11 @@ import { DataInvalid, ProcessCanceled, SetupError, UserCanceled } from "../../ut
 import * as fs from "../../util/fs";
 import GameStoreHelperInstance from "../../util/GameStoreHelper";
 import { isContributed } from "../../util/isContributed";
+import {
+  assignGameToExtension,
+  initGamePaths,
+  isGamePrefixMissing,
+} from "../../util/linux/gamePaths";
 import local from "../../util/local";
 import { showError } from "../../util/message";
 import { activeGameId, activeProfile } from "../../util/selectors";
@@ -81,6 +86,7 @@ import getDriveList from "./util/getDriveList";
 import { getGame, getGameStore, getGameStores, isGameRegistered } from "./util/getGame";
 import { identifyStore } from "./util/identifyStore";
 import { getModType, getModTypeExtensions, registerModType } from "./util/modTypeExtensions";
+import { adaptGame, verifyRequiredFiles } from "./util/nativeGame";
 import ProcessMonitor from "./util/ProcessMonitor";
 import queryGameInfo from "./util/queryGameInfo";
 import {} from "./views/GamePicker";
@@ -211,20 +217,16 @@ function refreshGameInfo(store: Redux.Store<IState>, gameId: string): PromiseBB<
 }
 
 function verifyGamePath(game: IGame, gamePath: string): PromiseBB<void> {
-  return PromiseBB.map(game.requiredFiles || [], (file) =>
-    PromiseBB.resolve(fsExtra.stat(path.join(gamePath, file))),
-  )
-    .then(() => undefined)
-    .catch((err) => {
-      // if the error is anything other than "the file doesn't exist" we assume
-      // the file is there and can't be accessed because of permissions or something.
-      // If the game gets started through the launcher, that may be completely valid
-      // so this isn't the place to report an error.
-      if (err.code !== "ENOENT") {
-        return undefined;
-      }
-      return PromiseBB.reject(err);
-    });
+  return PromiseBB.resolve(verifyRequiredFiles(game.requiredFiles, gamePath)).catch((err) => {
+    // if the error is anything other than "the file doesn't exist" we assume
+    // the file is there and can't be accessed because of permissions or something.
+    // If the game gets started through the launcher, that may be completely valid
+    // so this isn't the place to report an error.
+    if (err.code !== "ENOENT") {
+      return undefined;
+    }
+    return PromiseBB.reject(err);
+  });
 }
 
 function searchDepth(files: string[]): number {
@@ -523,17 +525,15 @@ function removeDisappearedGames(
     if (requiredFiles === undefined) {
       return PromiseBB.resolve();
     }
-    return PromiseBB.map(requiredFiles, (file) =>
-      fsExtra.stat(path.join(discovered[gameId].path, file)),
-    )
-      .then(() => undefined)
-      .catch((err) => {
+    return PromiseBB.resolve(verifyRequiredFiles(requiredFiles, discovered[gameId].path)).catch(
+      (err) => {
         if (err.code === "ENOENT") {
           return PromiseBB.reject(err);
         } else {
           return PromiseBB.resolve();
         }
-      });
+      },
+    );
   };
 
   return PromiseBB.map(
@@ -776,7 +776,8 @@ function init(context: IExtensionContext): boolean {
         game.final = true;
         game.version = "1.0.0";
       }
-      $.extensionGames.push(game);
+      $.extensionGames.push(adaptGame(game));
+      assignGameToExtension(extensionPath, game.id);
     } catch (err) {
       context.api.showErrorNotification("Game Extension not loaded", err, {
         allowReport: false,
@@ -960,8 +961,37 @@ function init(context: IExtensionContext): boolean {
     onSelectPath,
   }));
 
+  context.registerTest("proton-prefix-missing", "gamemode-activated", () => {
+    const gameId = activeGameId(context.api.getState());
+    return PromiseBB.resolve(
+      gameId === undefined || !isGamePrefixMissing(gameId)
+        ? undefined
+        : {
+            description: {
+              short: "Start the game once",
+              long:
+                "This game runs through Proton or Wine, which creates the game's settings folders the " +
+                "first time it starts. Start the game once the way you usually do, quit it, and then " +
+                "switch to it in Vortex again. Until then Vortex can't manage its load order " +
+                "or settings.",
+            },
+            severity: "warning",
+          },
+    );
+  });
+
   context.once(() => {
     const store: Redux.Store<IState> = context.api.store;
+    initGamePaths(
+      (gameId) => {
+        const discovery = discoveryByGame(store.getState(), gameId);
+        return {
+          path: discovery?.path,
+          executable: discovery?.executable ?? gameById(store.getState(), gameId)?.executable,
+        };
+      },
+      () => activeGameId(store.getState()),
+    );
     const events = context.api.events;
 
     context.api.ext["awaitProfileSwitch"] = () => awaitProfileSwitch(context.api);

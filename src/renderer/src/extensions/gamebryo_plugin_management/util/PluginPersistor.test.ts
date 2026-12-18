@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { ChaosFS, QualifiedPath, type ChaosRule } from "@vortex/shared/filesystem";
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from "vitest";
 
 const paths = vi.hoisted(() => ({
   pluginDir: "",
@@ -32,6 +32,7 @@ vi.mock("node:fs", async (importOriginal) => {
 
 import { settle } from "../../../test-utils/async";
 import { installDiskFS, installInMemoryFS } from "../../../test-utils/fsApi";
+import { initGamePaths } from "../../../util/linux/gamePaths";
 import type { IPluginLoadOrderEntry } from "../types/IPluginLoadOrderEntry";
 import PluginPersistor, { PluginFileConflict, replaceFile, withFileRetry } from "./PluginPersistor";
 
@@ -634,6 +635,72 @@ describe("PluginPersistor", () => {
         const written = nodeFs.readFileSync(path.join(paths.pluginDir, "plugins.txt"), "latin1");
         expect(written).toContain("*New.esp");
       });
+    });
+
+    it.skipIf(process.platform === "win32")(
+      "writes nothing for a Proton game that was never started",
+      async () => {
+        const steamApps = path.join(tmpDir("plugin-prefix-"), "steamapps");
+        const gamePath = path.join(steamApps, "common", "Skyrim Special Edition");
+        nodeFs.mkdirSync(gamePath, { recursive: true });
+        nodeFs.writeFileSync(path.join(gamePath, "SkyrimSE.exe"), "");
+        nodeFs.writeFileSync(
+          path.join(steamApps, "appmanifest_489830.acf"),
+          '"AppState"\n{\n"installdir" "Skyrim Special Edition"\n}\n',
+        );
+        initGamePaths(() => ({ path: gamePath, executable: "SkyrimSE.exe" }));
+        onTestFinished(() => initGamePaths(() => undefined));
+        paths.pluginDir = path.join(steamApps, "compatdata", "489830", "pfx", "plugins");
+
+        const fresh = await makePersistor();
+        fresh.setKnownPlugins({ "new.esp": "New.esp" });
+        await fresh.setItem(["new.esp"], JSON.stringify({ enabled: true, loadOrder: 0 }));
+        await fresh.loadFiles("not-a-supported-game");
+
+        expect(nodeFs.existsSync(path.join(steamApps, "compatdata"))).toBe(false);
+      },
+    );
+
+    it("reads a plugins file spelled with different case", async () => {
+      paths.pluginDir = tmpDir("plugin-case-");
+      nodeFs.writeFileSync(
+        path.join(paths.pluginDir, "Plugins.txt"),
+        `${VORTEX_HEADER}\r\n*Upper.esp\r\n`,
+        { encoding: "latin1" },
+      );
+
+      const fresh = await makePersistor();
+
+      expect(fresh.entry("upper.esp").enabled).toBe(true);
+    });
+
+    it("recovers the order from a loadorder file spelled with different case", async () => {
+      paths.pluginDir = tmpDir("plugin-case-recover-");
+      nodeFs.writeFileSync(path.join(paths.pluginDir, "Plugins.txt"), "");
+      nodeFs.writeFileSync(
+        path.join(paths.pluginDir, "LoadOrder.txt"),
+        `${VORTEX_HEADER}\r\nFirst.esp\r\nSecond.esp\r\n`,
+      );
+
+      const fresh = await makePersistor();
+
+      expect(fresh.entry("first.esp").loadOrder).toBe(0);
+      expect(fresh.entry("second.esp").loadOrder).toBe(1);
+    });
+
+    it("writes into a plugins file spelled with different case instead of adding another", async () => {
+      paths.pluginDir = tmpDir("plugin-case-write-");
+      const upper = path.join(paths.pluginDir, "Plugins.txt");
+      nodeFs.writeFileSync(upper, `${VORTEX_HEADER}\r\n*Upper.esp\r\n`, { encoding: "latin1" });
+      const fresh = await makePersistor();
+
+      fresh.setKnownPlugins({ "upper.esp": "Upper.esp", "new.esp": "New.esp" });
+      await fresh.setItem(["new.esp"], JSON.stringify({ enabled: true, loadOrder: 1 }));
+
+      await vi.waitFor(() => {
+        expect(nodeFs.readFileSync(upper, "latin1")).toContain("*New.esp");
+      });
+      expect(nodeFs.readdirSync(paths.pluginDir).sort()).toEqual(["Plugins.txt", "loadorder.txt"]);
     });
 
     it("keeps its state and recreates the file when plugins.txt is deleted externally", async () => {

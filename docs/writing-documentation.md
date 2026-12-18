@@ -6,11 +6,8 @@ you are writing it yourself or asking a model to write it.
 ## Where docs go
 
 All project and coding documentation goes in `docs/`. That includes
-architecture, subsystem deep dives, conventions, workflows and runbooks,
-regardless of whether a human or an agent is the expected reader. The two
-audiences want the same things: what this is, how it works, where the code is.
-
-One home, one audience-neutral voice, and the docs get maintained.
+architecture, subsystem deep dives, conventions, workflows and runbooks:
+what this is, how it works, where the code is.
 
 These files stay at the repo root by convention: `README.md`,
 `CONTRIBUTING.md`, `CODESTYLE.md`, `CHANGELOG.md`, `RELEASES.md`,
@@ -51,10 +48,6 @@ a doc nobody reads.
 ## Tone
 
 Write for someone who knows the codebase but not this corner of it.
-
-Keep it audience-neutral. No "you are an agent", no "read this file when working
-on X" preambles: routing is the job of `AGENTS.md` and the index, and a doc that
-opens by addressing one reader reads wrong to the other.
 
 State the reasoning behind non-obvious rules. The _why_ is what stops a rule
 being quietly undone in six months, and it's usually the part that can't be

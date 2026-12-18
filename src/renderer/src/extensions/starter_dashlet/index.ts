@@ -14,6 +14,7 @@ import { getSafe } from "../../util/storeHelper";
 import { truthy } from "../../util/util";
 import { gameById, gameName } from "../gamemode_management/selectors";
 import type { IDiscoveryResult } from "../gamemode_management/types/IDiscoveryResult";
+import { verifyRequiredFiles } from "../gamemode_management/util/nativeGame";
 import { incrementDeploymentCounter } from "../mod_management/reducers/deployment";
 import { setPrimaryTool } from "./actions";
 import settingsReducer from "./reducers";
@@ -87,14 +88,13 @@ function testPrimaryTool(api: IExtensionApi): PromiseBB<ITestResult> {
           : path.dirname(primaryTool.path);
 
       // Make sure all the required files are still present.
-      const requiredFiles = primaryTool.requiredFiles.map((file) => path.join(workingDir, file));
-      return PromiseBB.each(requiredFiles, (file: string) => fs.statAsync(file))
-        .then(() => PromiseBB.resolve(undefined))
-        .catch((err) => {
+      return PromiseBB.resolve(verifyRequiredFiles(primaryTool.requiredFiles, workingDir)).catch(
+        (err) => {
           notifyInvalid();
           api.store.dispatch(setPrimaryTool(gameMode, undefined));
           return PromiseBB.resolve(undefined);
-        });
+        },
+      );
     }
   }
 

@@ -17,6 +17,7 @@ import type { IGameStoreSnapshot } from "@/types/IGameStore";
 import type { IState } from "@/types/IState";
 import type { ITool } from "@/types/ITool";
 import { GoGLauncher } from "@/util/GOGLauncher";
+import { LauncherStore } from "@/util/linux/LauncherStore";
 import { OriginLauncher } from "@/util/OriginStore";
 import { getSafe } from "@/util/storeHelper";
 import { UPlayLauncher } from "@/util/UplayStore";
@@ -96,6 +97,12 @@ export class GameModeManager {
       Steam,
       EpicGamesLauncher,
       GoGLauncher.create(),
+      ...(process.platform === "win32"
+        ? []
+        : [
+            new LauncherStore("epic", "Epic Games Launcher", 60),
+            new LauncherStore("gog", "GOG", 15),
+          ]),
       OriginLauncher.create(),
       UPlayLauncher.create(),
       XboxLauncher.create(api),

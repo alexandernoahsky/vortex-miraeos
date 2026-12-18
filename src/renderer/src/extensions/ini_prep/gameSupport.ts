@@ -2,7 +2,7 @@ import * as path from "path";
 
 import format from "string-template";
 
-import getVortexPath from "../../util/getVortexPath";
+import { getGamePath, isGamePrefixMissing } from "../../util/linux/gamePaths";
 import { makeOverlayableDictionary } from "../../util/util";
 import type { IDiscoveryResult } from "../gamemode_management/types/IDiscoveryResult";
 
@@ -173,7 +173,12 @@ const gameSupport = makeOverlayableDictionary<string, IGameSupport>(
 );
 
 export function iniFiles(gameMode: string, discovery: IDiscoveryResult) {
-  const mygames = path.join(getVortexPath("documents"), "My Games");
+  if (isGamePrefixMissing(gameMode)) {
+    // Proton creates the folders these live in when the game first starts
+    return [];
+  }
+
+  const mygames = path.join(getGamePath(gameMode, "documents"), "My Games");
 
   let store = discovery?.store;
 

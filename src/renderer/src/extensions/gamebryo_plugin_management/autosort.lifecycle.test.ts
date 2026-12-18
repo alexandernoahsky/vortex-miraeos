@@ -6,7 +6,7 @@
  * clear the condition cache). node-loot passes every call straight through, so the lifecycle is
  * autosort's responsibility.
  */
-import { writeFile } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 
 import { describe, expect, onTestFinished, vi } from "vitest";
@@ -16,7 +16,9 @@ import { flushAsync } from "../../test-utils/async";
 import { makeFakeLoot, makeLootPluginInterface, makePlugin } from "../../test-utils/builders";
 import { test } from "../../test-utils/gamebryoTest";
 import type { IFakeLoot, ILootHarness } from "../../test-utils/harnessTypes";
+import { makeTempDir } from "../../test-utils/tempDir";
 import type * as ErrorHandling from "../../util/errorHandling";
+import { initGamePaths } from "../../util/linux/gamePaths";
 import { setPluginList } from "./actions/plugins";
 import LootInterface from "./autosort";
 import { createLootMock, downloadMasterlistMock } from "./lootMocks";
@@ -118,6 +120,34 @@ describe("LootInterface libloot lifecycle", () => {
     expect(createLootMock).not.toHaveBeenCalled();
     expect(harness.errorNotifications).toEqual([]);
   });
+
+  // LOOT needs a local data folder, and creating it would leave Proton a half-made prefix
+  test.skipIf(process.platform === "win32")(
+    "leaves LOOT unstarted for a game Proton hasn't set up yet",
+    async ({ makeLoot }) => {
+      const harness = await makeLoot(LootInterface);
+      const steamApps = path.join(await makeTempDir("library-"), "steamapps");
+      const gamePath = path.join(steamApps, "common", "Skyrim Special Edition");
+      await mkdir(gamePath, { recursive: true });
+      await writeFile(path.join(gamePath, "SkyrimSE.exe"), "");
+      await writeFile(
+        path.join(steamApps, "appmanifest_489830.acf"),
+        '"AppState"\n{\n"installdir" "Skyrim Special Edition"\n}\n',
+      );
+      initGamePaths(() => ({ path: gamePath, executable: "SkyrimSE.exe" }));
+      onTestFinished(() => initGamePaths(() => undefined));
+      const localPath = path.join(path.dirname(harness.dataDir), "local");
+      const before = await readdir(localPath).catch(() => []);
+
+      harness.restartHelpers();
+      await flushAsync();
+      await harness.lootInterface.wait();
+
+      expect(createLootMock).not.toHaveBeenCalled();
+      expect(await readdir(localPath).catch(() => [])).toEqual(before);
+      expect(harness.errorNotifications).toEqual([]);
+    },
+  );
 
   // a details request carries the game that was active when it was made
   test("answers no plugin details for a game other than the active one", async ({ makeLoot }) => {

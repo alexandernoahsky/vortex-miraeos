@@ -1,7 +1,11 @@
+import * as path from "node:path";
+
 import type PromiseBB from "bluebird";
 
 import type { IInstruction, IModTypeOptions } from "../../../types/IExtensionContext";
 import type { IGame, IModType } from "../../../types/IGame";
+import { resolveExistingPath } from "../../../util/caseTolerantFs";
+import { toGameFolder, withGame } from "../../../util/linux/gamePaths";
 
 const modTypeExtensions: IModType[] = [];
 
@@ -21,6 +25,13 @@ export function getModType(id: string): IModType {
   return modTypeExtensions.find((iter) => iter.typeId === id);
 }
 
+/** extensions are written for Windows, where the case of the folder name doesn't matter */
+function nativeModPath(game: IGame, modPath: string): string {
+  return process.platform !== "win32" && typeof modPath === "string" && path.isAbsolute(modPath)
+    ? resolveExistingPath(toGameFolder(game.id, modPath))
+    : modPath;
+}
+
 export function registerModType(
   id: string,
   priority: number,
@@ -33,7 +44,11 @@ export function registerModType(
     typeId: id,
     priority,
     isSupported,
-    getPath,
+    getPath: (game: IGame) =>
+      nativeModPath(
+        game,
+        withGame(game.id, () => getPath(game)),
+      ),
     test,
     options: options || {},
   });

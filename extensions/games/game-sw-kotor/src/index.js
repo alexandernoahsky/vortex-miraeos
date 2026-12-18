@@ -7,6 +7,7 @@
 //  We will let the default installer to take over when the override structure
 //  isn't detected.
 
+const { existsSync } = require("fs");
 const Promise = require("bluebird");
 const path = require("path");
 const winapi = require("winapi-bindings");
@@ -93,8 +94,18 @@ function findGame(kotorGame) {
     );
 }
 
+// the Linux edition of the second game keeps all its folders in "steamassets"
+function rootFolder(gamePath) {
+  const linuxRoot = path.join(gamePath, "steamassets");
+  return process.platform !== "win32" && existsSync(linuxRoot) ? linuxRoot : gamePath;
+}
+
+function overrideFolder(gamePath) {
+  return path.join(path.relative(gamePath, rootFolder(gamePath)), OVERRIDE_FOLDER);
+}
+
 function prepareForModding(discovery) {
-  return fs.ensureDirAsync(path.join(discovery.path, OVERRIDE_FOLDER));
+  return fs.ensureDirAsync(path.join(discovery.path, overrideFolder(discovery.path)));
 }
 
 function isKotorGame(gameId) {
@@ -109,7 +120,7 @@ function main(context) {
       name: game.shortName,
       mergeMods: true,
       queryPath: () => findGame(game),
-      queryModPath: () => OVERRIDE_FOLDER,
+      queryModPath: overrideFolder,
       requiresLauncher: game.id === "kotor2" ? requiresLauncher : undefined,
       logo: game.logo,
       executable: () => game.exec,
@@ -132,7 +143,7 @@ function main(context) {
       const state = context.api.getState();
       const gameMode = selectors.activeGameId(state);
       const discovery = selectors.discoveryByGame(state, gameMode);
-      return discovery?.path;
+      return discovery?.path !== undefined ? rootFolder(discovery.path) : undefined;
     },
     () => Promise.resolve(false),
     { name: "Root Mod" },

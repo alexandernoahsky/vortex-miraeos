@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 
-import { getErrorCode, unknownToError } from "@vortex/shared";
+import { getErrorCode, getErrorMessageOrDefault, unknownToError } from "@vortex/shared";
 
 import { setToolRunning, setToolStopped } from "../actions";
 import { ApplicationData } from "../applicationData";
@@ -24,10 +24,12 @@ import {
 } from "./CustomErrors";
 import { emitGameLaunched, recordLaunchExit } from "./gameLaunchAnalytics";
 import getVortexPath from "./getVortexPath";
+import { buildLauncherCommand, findLauncherMatch, URL_OPENER } from "./linux/launcherLibrary";
 import { isWindowsExecutable } from "./linux/proton";
 import type { Steam, ISteamEntry } from "./Steam";
 import { getSafe } from "./storeHelper";
 import * as storeLookup from "./storeLookup";
+import { isChildPath } from "./util";
 
 async function hideWindow(): Promise<void> {
   await window.api.window.hide(ApplicationData.instance.windowId);
@@ -68,6 +70,14 @@ type OnShowErrorFunc = (
   allowReport?: boolean,
 ) => void;
 
+async function resolveSymlinks(filePath: string): Promise<string> {
+  try {
+    return await fs.promises.realpath(filePath);
+  } catch {
+    return filePath;
+  }
+}
+
 /**
  * Check if a game or tool should run through Proton on Linux.
  * Returns the matching Steam game entry if Proton should be used, undefined otherwise.
@@ -76,7 +86,7 @@ type OnShowErrorFunc = (
  * via `steam -applaunch`, allowing custom command-line arguments and running
  * different executables (like mod tools) with the game's Proton prefix.
  */
-async function shouldRunWithProton(
+export async function shouldRunWithProton(
   info: IStarterInfo,
   api: IExtensionApi,
 ): Promise<ISteamEntry | undefined> {
@@ -94,11 +104,23 @@ async function shouldRunWithProton(
     const steamStore = storeLookup.getGameStore(getGameStoresSafe(), "steam") as Steam;
     const games = await steamStore.allGames();
 
-    // Find the game entry that matches this executable's location
-    return games.find(
-      (g) =>
-        info.workingDirectory?.toLowerCase().startsWith(g.gamePath.toLowerCase()) ||
-        info.exePath.toLowerCase().startsWith(g.gamePath.toLowerCase()),
+    // Paths can reach the library through a symlink like ~/.steam/steam. Resolve the exe's
+    // folder, not the exe, as a symlink-deployed exe points into staging.
+    const gamePaths = await Promise.all(games.map((g) => resolveSymlinks(g.gamePath)));
+    const findByPath = async (candidate: string | undefined) => {
+      if (!candidate) {
+        return undefined;
+      }
+      const resolved = await resolveSymlinks(candidate);
+      return games.find(
+        (_g, idx) => resolved === gamePaths[idx] || isChildPath(resolved, gamePaths[idx]),
+      );
+    };
+    return (
+      (await findByPath(path.dirname(info.exePath))) ??
+      (await findByPath(info.workingDirectory)) ??
+      // tools installed outside the game folder still belong to the game's prefix
+      (await findByPath(api.getState().settings.gameMode.discovered[info.gameId]?.path))
     );
   } catch (err: any) {
     log("debug", "Could not check for Proton execution", {
@@ -106,6 +128,30 @@ async function shouldRunWithProton(
     });
     return undefined;
   }
+}
+
+/**
+ * How to start a Windows game or tool that belongs to a game from Heroic or Lutris; undefined
+ * for anything else.
+ */
+export function findLauncherStart(
+  info: IStarterInfo,
+  api: IExtensionApi,
+): ReturnType<typeof buildLauncherCommand> | undefined {
+  if (process.platform === "win32" || !isWindowsExecutable(info.exePath)) {
+    return undefined;
+  }
+  const gamePath = api.getState().settings.gameMode.discovered[info.gameId]?.path;
+  const match =
+    findLauncherMatch(path.dirname(info.exePath)) ??
+    // tools installed outside the game folder still belong to the game's prefix
+    (gamePath !== undefined ? findLauncherMatch(gamePath) : undefined);
+  if (match === undefined) {
+    return undefined;
+  }
+  return info.isGame && match.isGame
+    ? { executable: URL_OPENER, args: [match.install.launchUrl], env: { ...info.environment } }
+    : buildLauncherCommand(match.install, info.exePath, info.commandLine, info.environment);
 }
 
 /**
@@ -319,16 +365,27 @@ class StarterInfo implements IStarterInfo {
       );
     }
 
+    let launcherStart: ReturnType<typeof findLauncherStart>;
+    try {
+      launcherStart = findLauncherStart(info, api);
+    } catch (err) {
+      onShowError("Failed to run tool", getErrorMessageOrDefault(err), false);
+      return;
+    }
     return api
-      .runExecutable(info.exePath, info.commandLine, {
-        cwd: info.workingDirectory || path.dirname(info.exePath),
-        env: info.environment,
-        suggestDeploy: true,
-        shell: info.shell,
-        detach: info.detach || info.onStart === "close",
-        onSpawned: spawned,
-        onExit: (code) => recordLaunchExit(info.exePath, code),
-      })
+      .runExecutable(
+        launcherStart?.executable ?? info.exePath,
+        launcherStart?.args ?? info.commandLine,
+        {
+          cwd: info.workingDirectory || path.dirname(info.exePath),
+          env: launcherStart?.env ?? info.environment,
+          suggestDeploy: true,
+          shell: launcherStart === undefined && info.shell,
+          detach: info.detach || info.onStart === "close",
+          onSpawned: spawned,
+          onExit: (code) => recordLaunchExit(info.exePath, code),
+        },
+      )
       .catch(ProcessCanceled, () => undefined)
       .catch(UserCanceled, () => undefined)
       .catch(MissingDependency, () => {

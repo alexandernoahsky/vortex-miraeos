@@ -1,10 +1,10 @@
+import { constants, promises as nodeFs } from "node:fs";
 import { stat } from "node:fs/promises";
 import * as path from "node:path";
 
 import type { VortexGameId } from "@vortex/shared";
 import { getErrorCode, getErrorMessageOrDefault, unknownToError } from "@vortex/shared";
 import Bluebird from "bluebird";
-import * as fsExtra from "fs-extra";
 import turbowalk from "turbowalk";
 
 import { log } from "@/logging";
@@ -22,6 +22,7 @@ import type { Normalize } from "../../../util/getNormalizeFunc";
 import getNormalizeFunc from "../../../util/getNormalizeFunc";
 import { getVolumePath } from "../../../util/getVolumePath";
 import getVortexPath from "../../../util/getVortexPath";
+import { isInFolder } from "../../../util/linux/isInFolder";
 import StarterInfo from "../../../util/StarterInfo";
 import { getSafe } from "../../../util/storeHelper";
 import * as storeLookup from "../../../util/storeLookup";
@@ -31,6 +32,7 @@ import type { IDiscoveryResult } from "../types/IDiscoveryResult";
 import type { IToolStored } from "../types/IToolStored";
 import { getGameStores, getGameStoresSafe } from "./getGame";
 import { identifyStore } from "./identifyStore";
+import { verifyRequiredFiles } from "./nativeGame";
 import Progress from "./Progress";
 
 export type DiscoveredCB = (gameId: string, result: IDiscoveryResult) => void;
@@ -448,16 +450,10 @@ function walk(
 }
 
 function verifyToolDir(tool: ITool, testPath: string): Bluebird<void> {
-  return Bluebird.mapSeries(
-    tool.requiredFiles,
-    // our fs overload would try to acquire access to the directory if it's locked, which
-    // is not something we want at this point because we don't even know yet if the user
-    // wants to manage the game at all.
-    (fileName: string) =>
-      fsExtra.stat(path.join(testPath, fileName)).catch((err) => {
-        return Bluebird.reject(err);
-      }),
-  ).then(() => undefined);
+  // our fs overload would try to acquire access to the directory if it's locked, which
+  // is not something we want at this point because we don't even know yet if the user
+  // wants to manage the game at all.
+  return Bluebird.resolve(verifyRequiredFiles(tool.requiredFiles, testPath));
 }
 
 export function assertToolDir(tool: ITool, testPath: string): Bluebird<string> {
@@ -501,6 +497,9 @@ export function discoverRelativeTools(
 ): Bluebird<void> {
   log("info", "discovering relative tools", gamePath);
   const start = Date.now();
+  // extensions are written for Windows, so a tool may be spelled differently on disk
+  const matchName: Normalize =
+    process.platform === "win32" ? normalize : (input) => normalize(input).toLowerCase();
   const discoveredTools: { [id: string]: IToolStored } = getSafe(
     discoveredGames[game.id],
     ["tools"],
@@ -520,7 +519,7 @@ export function discoverRelativeTools(
   const files: IFileEntry[] = relativeTools.reduce((prev: IFileEntry[], tool: ITool) => {
     for (const required of tool.requiredFiles) {
       prev.push({
-        fileName: normalize(required),
+        fileName: matchName(required),
         gameId: game.id,
         application: tool,
       });
@@ -531,8 +530,8 @@ export function discoverRelativeTools(
   const matchList: Set<string> = new Set(files.map((entry) => path.basename(entry.fileName)));
 
   const onFileCB = (filePath) =>
-    onFile(filePath, files, normalize, discoveredGames, nop, onDiscoveredTool);
-  return walk(gamePath, matchList, onFileCB, undefined, normalize).then(() => {
+    onFile(filePath, files, matchName, discoveredGames, nop, onDiscoveredTool);
+  return walk(gamePath, matchList, onFileCB, undefined, matchName).then(() => {
     log("debug", "done discovering relative tools", {
       elapsed: Date.now() - start,
     });
@@ -736,6 +735,33 @@ export function searchDiscovery(
   ).then(() => totalRead);
 }
 
+/**
+ * The topmost folder on the drive of a path that we may write to. The top of a drive usually
+ * belongs to root, unless it was mounted by the desktop. Never a folder of the game itself.
+ */
+async function findWritableFolder(input: string, gamePath: string): Promise<string | undefined> {
+  const volume = getVolumePath(input);
+  let result: string | undefined;
+  for (
+    let current = path.dirname(input);
+    isInFolder(volume, current);
+    current = path.dirname(current)
+  ) {
+    if (!isInFolder(gamePath, current)) {
+      try {
+        await nodeFs.access(current, constants.W_OK | constants.X_OK);
+        result = current;
+      } catch {
+        // missing or not ours
+      }
+    }
+    if (current === path.dirname(current)) {
+      break;
+    }
+  }
+  return result;
+}
+
 export async function suggestStagingPath(api: IExtensionApi, gameId: string): Promise<string> {
   const state = api.getState();
   const modPaths = modPathsForGame(state, gameId);
@@ -765,7 +791,13 @@ export async function suggestStagingPath(api: IExtensionApi, gameId: string): Pr
     suggestion = path.join("{USERDATA}", "{game}", "mods");
   } else {
     // different drives, suggest path on same drive
-    const volume = getVolumePath(modPaths[""]);
+    const volume =
+      process.platform === "win32"
+        ? getVolumePath(modPaths[""])
+        : await findWritableFolder(modPaths[""], state.settings.gameMode.discovered[gameId].path);
+    if (volume === undefined) {
+      return path.join("{USERDATA}", "{game}", "mods");
+    }
     suggestion = path.join(volume, state.settings.mods.suggestInstallPathDirectory, "{game}");
   }
 

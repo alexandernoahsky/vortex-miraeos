@@ -343,3 +343,7 @@ allowBuilds:
   nx: false
   winapi-bindings@https://codeload.github.com/Nexus-Mods/node-winapi-bindings/tar.gz/c4acf3b84185ef357ef77e7c724174d52ccd1788: true
   xxhash-addon: true
+
+patchedDependencies:
+  turbowalk@3.2.0: patches/turbowalk@3.2.0.patch
+  vortex-parse-ini@0.4.0: patches/vortex-parse-ini@0.4.0.patch

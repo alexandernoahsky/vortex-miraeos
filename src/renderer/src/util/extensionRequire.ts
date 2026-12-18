@@ -9,19 +9,40 @@ import ExtensionManager from "../ExtensionManager";
 import { findInstalled } from "../extensions/extension_manager/queries";
 import type { IRegisteredExtension } from "../types/extensions";
 import type { IExtensionState } from "../types/IState";
+import { caseTolerantFs } from "./caseTolerantFs";
 import { deprecatedApiGet, makeCallerReporter } from "./deprecatedApiUsage";
+import type { AppPath } from "./getVortexPath";
+import { getExtensionPath } from "./linux/gamePaths";
+import { type IInstalledApp, withLinuxRegistry } from "./linux/registry";
 import type { LogLevel } from "./log";
 import { makeExtensionReactMarkdown } from "./react_markdown/ReactMarkdown";
+import Steam from "./Steam";
 import { webpackRequireHack } from "./webpack-hacks";
+
+let steamRegistry: object | undefined;
+
+const FS_MODULES = new Set(["fs", "node:fs", "fs/promises", "node:fs/promises", "fs-extra"]);
 
 const identity = (input) => input;
 
 class ExtProxyHandler implements ProxyHandler<typeof api> {
   private mExt: IRegisteredExtension;
   private mState: IExtensionState | undefined;
+  private mUtil: any;
   constructor(ext: IRegisteredExtension, state: IExtensionState | undefined) {
     this.mExt = ext;
     this.mState = state;
+  }
+
+  /** util, with getVortexPath answering for the game this extension supports */
+  private withGameFolders(util: any): any {
+    this.mUtil ??= new Proxy(util, {
+      get: (target, key) =>
+        key === "getVortexPath"
+          ? (id: AppPath) => getExtensionPath(this.mExt.path, id)
+          : Reflect.get(target, key),
+    });
+    return this.mUtil;
   }
 
   public get(target: typeof api, p: PropertyKey, receiver: any): any {
@@ -30,7 +51,18 @@ class ExtProxyHandler implements ProxyHandler<typeof api> {
         target.log(level, `[${this.mExt.namespace}] ${message}`, metadata);
       };
     }
-    return deprecatedApiGet(target, p as keyof typeof api, "", this.mExt, this.mState, receiver);
+    if (p === "fs") {
+      return caseTolerantFs(target.fs);
+    }
+    const value = deprecatedApiGet(
+      target,
+      p as keyof typeof api,
+      "",
+      this.mExt,
+      this.mState,
+      receiver,
+    );
+    return p === "util" && process.platform !== "win32" ? this.withGameFolders(value) : value;
   }
 }
 
@@ -161,7 +193,11 @@ function extensionRequire(
       if (res === undefined) {
         res = orig.apply(this, arguments);
       }
-      return res;
+      if (id === "winapi-bindings" && process.platform !== "win32") {
+        steamRegistry ??= withLinuxRegistry(res, () => Steam.snapshot().entries as IInstalledApp[]);
+        return steamRegistry;
+      }
+      return FS_MODULES.has(id) ? caseTolerantFs(res) : res;
     } else {
       return orig.apply(this, arguments);
     }

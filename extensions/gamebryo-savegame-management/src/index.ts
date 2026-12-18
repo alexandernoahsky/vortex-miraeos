@@ -24,7 +24,7 @@ import {
   mygamesPath,
   saveFiles,
 } from "./util/gameSupport";
-import { profileSavePath } from "./util/profileSavePath";
+import { iniSavePath, profileSavePath } from "./util/profileSavePath";
 import { refreshSavegames } from "./util/refreshSavegames";
 import restoreSavegamePlugins, { MissingPluginsError } from "./util/restoreSavegamePlugins";
 import transferSavegames from "./util/transferSavegames";
@@ -42,7 +42,7 @@ function applySaveSettings(
   }
   // TODO: we should provide a way for the user to set his own
   //   save path without overwriting it
-  iniFile.data.General.SLocalSavePath = savePath;
+  iniFile.data.General.SLocalSavePath = iniSavePath(savePath);
 
   const { store } = api;
   store.dispatch(setSavegamePath(savePath));

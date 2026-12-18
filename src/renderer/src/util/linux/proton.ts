@@ -38,8 +38,12 @@ export function getWinePrefixPath(compatDataPath: string): string {
   return path.join(compatDataPath, "pfx");
 }
 
+/** The entry in Steam's tool mapping that applies to every game without one of its own */
+const DEFAULT_TOOL_APP_ID = "0";
+
 /**
- * Read Steam's config.vdf to find the configured Proton version for a game
+ * Read Steam's config.vdf to find the Proton version a game runs with: its own setting, or
+ * else the one picked for all other titles
  */
 export async function getConfiguredProtonName(
   steamPath: string,
@@ -50,7 +54,7 @@ export async function getConfiguredProtonName(
     const configData = await fs.readFileAsync(configPath, "utf8");
     const config = parse(configData.toString()) as any;
     const mapping = config?.InstallConfigStore?.Software?.Valve?.Steam?.CompatToolMapping;
-    return mapping?.[appId]?.name;
+    return mapping?.[appId]?.name || mapping?.[DEFAULT_TOOL_APP_ID]?.name || undefined;
   } catch (err: any) {
     log("debug", "Could not read Steam config.vdf", { error: err?.message });
     return undefined;
@@ -106,6 +110,73 @@ function folderMatchesKeyword(folderName: string, keyword: string): boolean {
 }
 
 /**
+ * The folders Steam loads compatibility tools from. Distro packages install to the system ones.
+ */
+function compatToolDirs(steamPath: string): string[] {
+  const extraDirs = (process.env.STEAM_EXTRA_COMPAT_TOOLS_PATHS ?? "")
+    .split(":")
+    .filter((dir) => dir.length > 0);
+  return [
+    path.join(steamPath, "compatibilitytools.d"),
+    ...extraDirs,
+    "/usr/local/share/steam/compatibilitytools.d",
+    "/usr/share/steam/compatibilitytools.d",
+  ];
+}
+
+/**
+ * Read where a compatibility tool manifest says the named tool is installed
+ */
+async function toolPathFromManifest(
+  manifestPath: string,
+  toolName: string,
+): Promise<string | undefined> {
+  try {
+    const data = await fs.readFileAsync(manifestPath, "utf8");
+    const manifest = parse(data.toString()) as any;
+    const installPath = manifest?.compatibilitytools?.compat_tools?.[toolName]?.install_path;
+    return typeof installPath === "string"
+      ? path.resolve(path.dirname(manifestPath), installPath)
+      : undefined;
+  } catch (err: any) {
+    if (err?.code !== "ENOENT" && err?.code !== "ENOTDIR") {
+      log("debug", "Could not read compatibility tool manifest", {
+        manifestPath,
+        error: err?.message,
+      });
+    }
+    return undefined;
+  }
+}
+
+/**
+ * Find a tool in one compatibilitytools.d folder: by folder name, then by the name declared in
+ * a manifest lying directly in the folder or inside a tool's own folder
+ */
+async function findCompatTool(toolsDir: string, toolName: string): Promise<string | undefined> {
+  const byFolder = path.join(toolsDir, toolName);
+  if (await pathExists(path.join(byFolder, "proton"))) {
+    return byFolder;
+  }
+
+  const entries: string[] = await fs.readdirAsync(toolsDir).catch(() => []);
+  const isManifest = (entry: string) => path.extname(entry).toLowerCase() === ".vdf";
+  const manifests = [
+    ...entries.filter(isManifest),
+    ...entries
+      .filter((entry) => !isManifest(entry))
+      .map((entry) => path.join(entry, "compatibilitytool.vdf")),
+  ];
+  for (const manifest of manifests) {
+    const toolPath = await toolPathFromManifest(path.join(toolsDir, manifest), toolName);
+    if (toolPath !== undefined && (await pathExists(path.join(toolPath, "proton")))) {
+      return toolPath;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Resolve a Proton config name to its installation path.
  *
  * Steam stores the configured Proton version in config.vdf using internal names
@@ -119,8 +190,8 @@ function folderMatchesKeyword(folderName: string, keyword: string): boolean {
  * use matching names, but official Proton versions do not.
  *
  * Resolution strategy (no hardcoded mappings):
- * 1. Custom tools: Check compatibilitytools.d/{name} - custom Proton builds
- *    use their config name as the folder name directly.
+ * 1. Custom tools: Check every compatibilitytools.d Steam loads from, matching the
+ *    folder name or the name declared in a tool's .vdf manifest.
  * 2. Exact match: Check steamapps/common/{name} - in case config name matches.
  * 3. Fuzzy match: Scan steamapps/common/Proton* folders and match by keyword.
  *    Extract the keyword after "proton_" and find a folder containing it.
@@ -132,11 +203,12 @@ export async function resolveProtonPath(
   steamPath: string,
   protonName: string,
 ): Promise<string | undefined> {
-  // 1. Check custom compatibility tools directory (GE-Proton, etc.)
-  // Custom tools use their config name as the folder name directly
-  const customToolPath = path.join(steamPath, "compatibilitytools.d", protonName);
-  if (await pathExists(customToolPath)) {
-    return customToolPath;
+  // 1. Check custom compatibility tools (GE-Proton, etc.)
+  for (const toolsDir of compatToolDirs(steamPath)) {
+    const customToolPath = await findCompatTool(toolsDir, protonName);
+    if (customToolPath !== undefined) {
+      return customToolPath;
+    }
   }
 
   const commonPath = path.join(steamPath, "steamapps", "common");

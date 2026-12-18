@@ -287,7 +287,7 @@ export function bsaVersion(gameId: string): number {
 
 export function mygamesPath(gameMode: string): string {
   return path.join(
-    util.getVortexPath("documents"),
+    util.getGamePath(gameMode, "documents"),
     "My Games",
     gameSupport.get(gameMode, "mygamesPath"),
   );

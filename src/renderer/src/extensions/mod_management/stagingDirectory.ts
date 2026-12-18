@@ -24,7 +24,7 @@ const winapi: typeof winapiT = lazyRequire(() => require("winapi-bindings"));
 
 export const STAGING_DIR_TAG = "__vortex_staging_folder";
 
-function writeStagingTag(api: IExtensionApi, tagPath: string, gameId: string) {
+export function writeStagingTag(api: IExtensionApi, tagPath: string, gameId: string) {
   const state: IState = api.store.getState();
   const data = {
     instance: state.app.instanceId,
@@ -133,7 +133,13 @@ async function ensureStagingDirectoryImpl(
 
   if (instPath === undefined) {
     // no staging folder set yet
-    if (state.settings.mods.installPathMode === "suggested") {
+    // elsewhere than on Windows nobody is asked to decide this: games are often on another drive,
+    // which mods can't be deployed to from the default folder
+    const choose =
+      process.platform === "win32"
+        ? state.settings.mods.installPathMode === "suggested"
+        : state.settings.mods.installPath[gameId] === undefined;
+    if (choose) {
       instPath = resolveInstallPath(await suggestStagingPath(api, gameId), gameId);
       api.store.dispatch(setInstallPath(gameId, instPath));
     } else {
@@ -163,7 +169,10 @@ async function ensureStagingDirectoryImpl(
     await fs.statAsync(path.join(instPath, STAGING_DIR_TAG));
   } catch (unknownError) {
     const mods = getSafe(state, ["persistent", "mods", gameId], undefined);
-    if (partitionExists === true && dirExists === false && mods === undefined) {
+    // without any mods there is nothing to lose, so nothing to ask
+    const noMods =
+      mods === undefined || (process.platform !== "win32" && Object.keys(mods).length === 0);
+    if (partitionExists === true && dirExists === false && noMods) {
       // If the mods state branch for this game is undefined - this must be the
       //  first time we manage this game - just create the staging path.
       //

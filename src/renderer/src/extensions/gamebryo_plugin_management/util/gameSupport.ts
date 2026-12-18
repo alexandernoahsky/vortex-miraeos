@@ -7,7 +7,7 @@ import { log } from "../../../logging";
 import type { IExtensionApi } from "../../../types/IExtensionContext";
 import type { IState } from "../../../types/IState";
 import * as fs from "../../../util/fs";
-import getVortexPath from "../../../util/getVortexPath";
+import { getGamePath } from "../../../util/linux/gamePaths";
 import { makeOverlayableDictionary } from "../../../util/util";
 import { discoveryByGame, gameById } from "../../gamemode_management/selectors";
 import type { IDiscoveryResult } from "../../gamemode_management/types/IDiscoveryResult";
@@ -378,7 +378,7 @@ export function appDataPath(gameMode: string): string {
 
   return process.env.LOCALAPPDATA !== undefined
     ? path.join(process.env.LOCALAPPDATA, dataPath)
-    : path.resolve(getVortexPath("appData"), "..", "Local", dataPath);
+    : path.join(getGamePath(gameMode, "localAppData"), dataPath);
 }
 
 export function gameDataPath(gameMode: string): string {

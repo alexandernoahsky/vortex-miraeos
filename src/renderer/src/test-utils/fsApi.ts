@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 
 import { parseError } from "@vortex/shared";
@@ -7,7 +7,7 @@ import {
   type InMemoryFS,
   InMemoryFSBuilder,
   NativePathResolver,
-  type QualifiedPath,
+  QualifiedPath,
 } from "@vortex/shared/filesystem";
 
 export type InstalledInMemoryFS = {
@@ -47,8 +47,8 @@ export function installInMemoryFS(
  * Replaces `window.api.fs` with one that reads and writes the real disk, for suites whose
  * subject also reaches the disk through node and so cannot run against an {@link InMemoryFS}.
  *
- * Only the whole-file operations are there (`readFile`, `writeFile`, `move`, `delete`), with
- * the errors the main-process backend would raise for them.
+ * Only the whole-file operations (`readFile`, `writeFile`, `move`, `delete`) and the plain
+ * `enumerateDirectory` are there, with the errors the main-process backend would raise.
  */
 export function installDiskFS(): { restore: () => void } {
   const previous = window.api;
@@ -66,7 +66,16 @@ export function installDiskFS(): { restore: () => void } {
     }
   };
 
-  const disk: Pick<FileSystem, "readFile" | "writeFile" | "move" | "delete"> = {
+  async function* list(target: QualifiedPath, nativePath: string) {
+    for (const name of await onDisk(target, () => readdir(nativePath))) {
+      yield QualifiedPath.fromNative(path.join(nativePath, name));
+    }
+  }
+
+  const disk: Pick<
+    FileSystem,
+    "readFile" | "writeFile" | "move" | "delete" | "enumerateDirectory"
+  > = {
     readFile: (target) => onDisk(target, (nativePath) => readFile(nativePath)),
     writeFile: (target, contents) =>
       onDisk(target, async (nativePath) => {
@@ -76,6 +85,8 @@ export function installDiskFS(): { restore: () => void } {
     move: (source, target) =>
       onDisk(source, async (nativePath) => rename(nativePath, await resolver.resolve(target))),
     delete: (target) => onDisk(target, (nativePath) => rm(nativePath)),
+    enumerateDirectory: (async (target: QualifiedPath) =>
+      list(target, await resolver.resolve(target))) as FileSystem["enumerateDirectory"],
   };
 
   // the operations left out are ones no disk-bound suite has needed yet

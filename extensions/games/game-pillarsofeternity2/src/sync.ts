@@ -3,21 +3,14 @@ import * as path from "path";
 import { fs, log, types, util } from "@nexusmods/vortex-api";
 import Promise from "bluebird";
 
+import { gameDataPath } from "./gameDataPath";
 import { ILoadOrder } from "./types";
-
-const poe2Path = path.resolve(
-  util.getVortexPath("appData"),
-  "..",
-  "LocalLow",
-  "Obsidian Entertainment",
-  "Pillars of Eternity II",
-);
 
 let watcher: fs.FSWatcher;
 let loadOrder: ILoadOrder = util.makeReactive({});
 
 function modConfig(): string {
-  return path.join(poe2Path, "modconfig.json");
+  return path.join(gameDataPath(), "modconfig.json");
 }
 
 function updateLoadOrder(tries: number = 3): Promise<void> {

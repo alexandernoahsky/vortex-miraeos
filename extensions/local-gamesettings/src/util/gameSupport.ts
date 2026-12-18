@@ -142,7 +142,7 @@ export function gameSupported(gameMode: string): boolean {
 
 export function mygamesPath(gameMode: string): string {
   return path.join(
-    util.getVortexPath("documents"),
+    util.getGamePath(gameMode, "documents"),
     "My Games",
     gameSupport.get(gameMode, "mygamesPath"),
   );
